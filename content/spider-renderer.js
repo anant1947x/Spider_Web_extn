@@ -1,694 +1,521 @@
-/* ============================================================
-   Spider Web & Dust — Natural Spider Renderer
-   Each crawler is a compact hi-DPI canvas rather than a collection of SVG
-   paths. This shields the art from arbitrary site CSS and lets every foot
-   use a planted-step gait rather than making the spider visually drift.
-   ============================================================ */
-
-class SpiderRenderer {
-  constructor(settings) {
-    this.settings = settings;
-    this.spiders = [];
-    this.width = 0;
-    this.height = 0;
-    this.scrollMotion = 0;
-    this.sceneTime = 0;
-    this._id = 0;
-    // Do not include hostname: one extension setting has one visual identity
-    // regardless of the page the user happens to visit.
-    this._baseSeed = this._hashString(this._sceneKey());
-    this.reducedMotion = window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* Spider Web & Dust — wolf spider artwork.
+   Paint the coat once at macro scale. The moving joints reuse small, transparent
+   tiles, so neither the markings nor individual hairs flicker between frames. */
+class SpiderCoat {
+  constructor() {
+    this.seed = 87341;
+    this.abdomen = this.tile(46, 38, ctx => this.fur(ctx, 17, 13, false));
+    this.carapace = this.tile(38, 32, ctx => this.fur(ctx, 13, 11, true));
+    this.leg = [
+      this.segment(26, 3.1, 2.55, [0.72]),
+      this.segment(8, 2.65, 2.28, [0.26]),
+      this.segment(22, 2.1, 1.54, [0.18, 0.72]),
+      this.segment(17, 1.4, 0.83, [0.13, 0.68]),
+      this.segment(8, 0.88, 0.39, [0.14])
+    ];
   }
 
-  _sceneKey() {
-    return [
-      'spw-natural-spider-layout-v5',
-      this.settings.webDensity || 'medium',
-      this.settings.dustIntensity || 'medium',
-      Number(this.settings.spiderCount) || 0
-    ].join('::');
+  random() {
+    this.seed = (Math.imul(1664525, this.seed) + 1013904223) >>> 0;
+    return this.seed / 4294967296;
   }
 
-  _hashString(value) {
-    let hash = 0;
-    for (let index = 0; index < value.length; index++) {
-      hash = ((hash << 5) - hash) + value.charCodeAt(index);
-      hash |= 0;
+  tile(w, h, paint) {
+    const canvas = document.createElement('canvas');
+    canvas.width = w * 5;
+    canvas.height = h * 5;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(5, 5);
+    ctx.translate(w / 2, h / 2);
+    paint(ctx);
+    return canvas;
+  }
+
+  oval(ctx, x, y, a, b, color, angle = 0) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, a, b, angle, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  hair(ctx, x, y, dx, dy, width, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x - dy * width, y + dx * width);
+    ctx.lineTo(x + dx, y + dy);
+    ctx.lineTo(x + dy * width, y - dx * width);
+    ctx.fill();
+  }
+
+  fur(ctx, a, b, head) {
+    const shade = ctx.createRadialGradient(-3, -4, 1, 0, 0, a);
+    shade.addColorStop(0, head ? '#604538' : '#50392b');
+    shade.addColorStop(0.67, '#261c19');
+    shade.addColorStop(1, '#090709');
+    this.oval(ctx, 0, 0, a, b, shade);
+    // Grow hairs from the rim inward so their tips overlap the previous layer.
+    for (let i = 5400; i > 0; i--) {
+      const r = Math.sqrt(i / 5400);
+      const theta = this.random() * 6.283;
+      const u = r * Math.cos(theta), v = r * Math.sin(theta);
+      const x = a * u, y = b * v;
+      const flank = Math.abs(v) + (this.random() - 0.5) * 0.085;
+      const ridge = Math.sin(3.7 * u + 0.2) * 0.035;
+      let stripe, shadow;
+      if (head) {
+        const ray = Math.cos(13 * Math.atan2(flank, u + 0.21) + r * 2.7);
+        stripe = flank < 0.135 + ridge || Math.abs(flank - 0.68 + u * u * 0.26) < 0.09;
+        shadow = ray > 0.6 || u > 0.55;
+      } else {
+        // Broken chevrons behind a dark lance on the abdomen.
+        const bar = Math.sin((u + flank * 0.61 + 0.03 * Math.sin(y)) * 22);
+        stripe = Math.abs(flank - 0.39 + ridge + u * u * 0.23) < 0.075 ||
+          (u < 0.05 && flank < 0.43 && bar > 0.49);
+        shadow = (u >= 0.05 && flank < 0.24 - Math.abs(u - 0.35) * 0.38) ||
+          (flank < 0.46 && bar < -0.2);
+      }
+      const light = Math.max(0, 0.78 - 0.55 * r * r - v * 0.38 - u * 0.12);
+      const glint = this.random();
+      const intensity = (stripe ? 172 : shadow ? 37 : 79) * (0.4 + glint) * light +
+        (glint > 0.955 ? 71 : 9);
+      const c = Math.round(intensity);
+      const color = 'rgb(' + c + ',' + Math.round(c * 0.81) + ',' + Math.round(c * 0.64) + ')';
+      const sweep = head ? u + 0.18 : u * 0.5 - 0.69;
+      const angle = Math.atan2(v, sweep) + (this.random() - 0.5) * 0.62;
+      const len = (head ? 0.54 : 0.92) + this.random() * (r > 0.89 ? 2.6 : 1.56);
+      this.hair(ctx, x, y, Math.cos(angle) * len, Math.sin(angle) * len, 0.16 / len, color);
     }
-    return Math.abs(hash) || 91;
+    if (!head) return;
+    for (const side of [-1, 1]) {
+      this.oval(ctx, 12, side * 2.3, 4.1, 2.42, '#140f0e', side * 0.14);
+      this.oval(ctx, 13.4, side * 2.7, 1.9, 0.42, '#453129', side * 0.25);
+      for (const [x, y, radius] of [[6, 4.6, 1.12], [9.2, 1.84, 1.54], [11.3, 0.82, 0.52], [11, 2.65, 0.54]]) {
+        this.oval(ctx, x, side * y, radius * 1.24, radius * 1.22, '#604937');
+        this.oval(ctx, x, side * y, radius, radius, '#080609');
+        this.oval(ctx, x - radius * 0.23, side * y - radius * 0.4, radius * 0.33, radius * 0.22, '#d8e1df');
+      }
+    }
   }
 
-  _mulberry32(seed) {
-    return function () {
-      let value = seed += 0x6D2B79F5;
-      value = Math.imul(value ^ (value >>> 15), value | 1);
-      value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-      return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  segment(length, start, end, bands) {
+    return this.tile(length + 10, 16, ctx => {
+      ctx.translate(-length / 2, 0);
+      const color = ctx.createLinearGradient(0, -start, 0, end);
+      ['#221918', '#795b45', '#3d2b21', '#201614', '#0c090b'].forEach((stop, i) => {
+        color.addColorStop(i / 4, stop);
+      });
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(0, 0, start, Math.PI / 2, 1.5 * Math.PI);
+      ctx.arc(length, 0, end, -Math.PI / 2, Math.PI / 2);
+      ctx.fill();
+      for (let i = 0; i < length * 22; i++) {
+        const t = this.random();
+        const radius = start + t * (end - start);
+        const side = this.random() > 0.5 ? -1 : 1;
+        const y = this.random() * radius * side;
+        const light = bands.some(band => Math.abs(band - t) < 0.085);
+        const color = this.random() < (light ? 0.7 : 0.18)
+          ? (y < 0 ? '#f0d7a6b0' : '#ad825b99') : '#100b0aa0';
+        const bristle = i % 17 === 0;
+        const lengthScale = bristle ? 1.35 : 0.65;
+        this.hair(ctx, t * length, y, (1 + this.random() * 2) * lengthScale,
+          side * (bristle ? 1.3 + this.random() * 2.7 : this.random() * 1.2),
+          bristle ? 0.028 : 0.083, color);
+      }
+    });
+  }
+
+  drawSegment(ctx, index, from, to, width) {
+    const tile = this.leg[index];
+    const dx = to.x - from.x, dy = to.y - from.y;
+    ctx.save();
+    ctx.translate(from.x, from.y);
+    ctx.rotate(Math.atan2(dy, dx));
+    ctx.scale(Math.hypot(dx, dy) / (tile.width / 5 - 10), width);
+    ctx.drawImage(tile, -5, -8, tile.width / 5, 16);
+    ctx.restore();
+  }
+
+  drawBody(ctx, phase, time) {
+    for (const side of [-1, 1]) {
+      const twitch = Math.sin(time * 9 + side) * 1.2 + Math.sin(phase) * side;
+      const base = { x: 15, y: side * 6 };
+      const joint = { x: 23, y: side * (10 + twitch) };
+      const tip = { x: 29 + twitch, y: side * (6 + twitch) };
+      this.drawSegment(ctx, 1, base, joint, 0.83);
+      this.drawSegment(ctx, 1, joint, tip, 0.67);
+      this.oval(ctx, tip.x, tip.y, 1.8, 1.45, '#231813');
+      this.oval(ctx, -31, side * 1.85, 3, 1.26, '#231813');
+    }
+    ctx.drawImage(this.abdomen, -38, -19, 46, 38);
+    ctx.drawImage(this.carapace, -11, -16, 38, 32);
+  }
+}
+
+/* Spider Web & Dust — distance-driven crawling in screen coordinates. */
+class SpiderRenderer {
+  static INTRO_DURATION = 4.6;
+
+  constructor(settings, webRenderer, introTime = 0) {
+    this.settings = settings;
+    this.webRenderer = webRenderer;
+    this.spiders = [];
+    this.fading = new Set();
+    this.time = 0;
+    this.introTime = introTime;
+    this.motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    this.onMotionChange = () => {
+      if (this.motion.matches) this.cleanAll();
     };
+    this.motion.addEventListener('change', this.onMotionChange);
   }
 
-  _clamp(value, min, max) {
-    return Math.max(min, Math.min(max, value));
-  }
-
-  _lerp(a, b, amount) {
-    return a + (b - a) * amount;
-  }
-
-  _fract(value) {
-    return value - Math.floor(value);
+  getDensityConfig() {
+    const count = Number(this.settings.spiderCount);
+    if (count > 0) return Math.min(6, Math.max(1, Math.round(count)));
+    const density = this.settings.webDensity;
+    const extra = density === 'extreme' && this.settings._ageIntensity > 0.82 ? 1 : 0;
+    return ({ low: 1, medium: 2, high: 3, extreme: 4 }[density] || 2) + extra;
   }
 
   onResize(width, height) {
     this.width = width;
     this.height = height;
-    this.generateSpiders();
-  }
-
-  // Webs flex a little during scroll. Spiders stay planted: moving them with
-  // that impulse was a major reason the old treatment read as floating.
-  setScrollMotion(impulse) {
-    this.scrollMotion = this._clamp(Number(impulse) || 0, -18, 18);
-  }
-
-  getDensityConfig() {
-    const requested = Number(this.settings.spiderCount);
-    if (Number.isFinite(requested) && requested > 0) {
-      return Math.max(1, Math.min(6, Math.round(requested)));
+    if (this.settings.spiderEnabled === false || this.motion.matches) return;
+    if (!this.coat) {
+      this.coat = new SpiderCoat();
+      const mask = document.createElement('canvas');
+      mask.width = mask.height = 100;
+      this.shadow = mask.getContext('2d');
+      if (this.introTime < SpiderRenderer.INTRO_DURATION) this._spawn(-1);
+      else this._startCrawlers();
+      return;
     }
-
-    const densityCount = {
-      low: 1,
-      medium: 2,
-      high: 3,
-      extreme: 4
-    }[this.settings.webDensity] || 2;
-    const ageBoost = this._clamp(Number(this.settings._ageIntensity) || 0, 0, 1);
-    return Math.min(6, densityCount + (ageBoost > 0.82 && this.settings.webDensity === 'extreme' ? 1 : 0));
-  }
-
-  generateSpiders() {
-    this.destroy();
-    if (!this.width || !this.height || this.settings.spiderEnabled === false || this.reducedMotion) return;
-
-    const rng = this._mulberry32(this._baseSeed);
-    const count = this.getDensityConfig();
-    for (let index = 0; index < count; index++) {
-      const spider = this._createSpider(rng, index);
-      this.spiders.push(spider);
-      document.documentElement.appendChild(spider.element);
-    }
-  }
-
-  _createSpider(rng, index) {
-    const viewportScale = Math.min(this.width, this.height) * 0.129;
-    // Larger than the prior SVG, yet still a decorative foreground detail.
-    const baseSize = this._clamp(viewportScale, 82, 136);
-    const size = Math.round(this._clamp(baseSize * (0.9 + rng() * 0.2), 80, 142));
-    const height = Math.round(size * 0.76);
-    const element = document.createElement('div');
-    const canvas = document.createElement('canvas');
-    const shadow = element.attachShadow({ mode: 'closed' });
-
-    element.className = 'spw-spider';
-    element.setAttribute('aria-hidden', 'true');
-    element.dataset.spwSpider = 'true';
-    element.style.cssText = [
-      'position:fixed', 'top:0', 'left:0',
-      'width:' + size + 'px', 'height:' + height + 'px',
-      'z-index:2147483647', 'pointer-events:none', 'opacity:0', 'display:block',
-      'will-change:transform,opacity', 'transform-origin:center center',
-      'contain:layout style paint', 'box-sizing:content-box', 'overflow:visible',
-      'border:0', 'margin:0', 'padding:0', 'background:transparent'
-    ].join(';');
-    [
-      ['position', 'fixed'], ['top', '0'], ['left', '0'],
-      ['width', size + 'px'], ['height', height + 'px'],
-      ['z-index', '2147483647'], ['pointer-events', 'none'], ['display', 'block'],
-      ['visibility', 'visible'], ['max-width', 'none'], ['max-height', 'none'],
-      ['min-width', '0'], ['min-height', '0'], ['box-sizing', 'content-box'],
-      ['border', '0'], ['margin', '0'], ['padding', '0'], ['background', 'transparent'],
-      ['clip-path', 'none'], ['filter', 'none'], ['mix-blend-mode', 'normal'],
-      ['transform-origin', 'center center'], ['transition', 'opacity 120ms linear'],
-      ['animation', 'none'], ['opacity', '0']
-    ].forEach(([property, value]) => element.style.setProperty(property, value, 'important'));
-
-    canvas.className = 'spw-spider-art spw-spider-canvas';
-    canvas.setAttribute('aria-hidden', 'true');
-    canvas.style.cssText = [
-      'display:block', 'width:100%', 'height:100%', 'max-width:none', 'max-height:none',
-      'border:0', 'margin:0', 'padding:0', 'background:transparent', 'pointer-events:none',
-      'box-sizing:content-box', 'image-rendering:auto', 'transform-origin:center center',
-      'will-change:transform,opacity'
-    ].join(';');
-    [
-      ['display', 'block'], ['width', '100%'], ['height', '100%'],
-      ['max-width', 'none'], ['max-height', 'none'], ['border', '0'],
-      ['margin', '0'], ['padding', '0'], ['background', 'transparent'],
-      ['pointer-events', 'none'], ['box-sizing', 'content-box']
-    ].forEach(([property, value]) => canvas.style.setProperty(property, value, 'important'));
-    shadow.append(canvas);
-
-    const spider = {
-      element,
-      canvas,
-      ctx: null,
-      size,
-      height,
-      pixelRatio: 1,
-      legs: this._getLegLayout(),
-      specimen: this._makeSpecimen(rng),
-      routeIndex: index * 2,
-      routeRng: this._mulberry32(this._baseSeed + (index + 1) * 40503),
-      path: null,
-      cycleStartedAt: 0,
-      cycleDuration: 0,
-      pauseAt: 0.5,
-      entryDuration: 0,
-      crawlInDuration: 0,
-      pauseDuration: 0,
-      crawlOutDuration: 0,
-      exitDuration: 0,
-      restDuration: 0,
-      legOffset: rng() * Math.PI * 2,
-      gaitTime: rng(),
-      cadence: 0.38,
-      lastDrawFrame: -Infinity,
-      fleeing: false
-    };
-
-    this._sizeCanvas(spider);
-    this._configureCycle(spider, this.sceneTime, true);
-    // A page should feel alive on first load, not have every spider enter
-    // together from the same edge.
-    spider.cycleStartedAt -= spider.cycleDuration * 1000 * (0.12 + rng() * 0.72);
-    return spider;
-  }
-
-  _sizeCanvas(spider) {
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    spider.pixelRatio = ratio;
-    spider.canvas.width = Math.max(1, Math.round(spider.size * ratio));
-    spider.canvas.height = Math.max(1, Math.round(spider.height * ratio));
-    spider.ctx = spider.canvas.getContext('2d', { alpha: true, desynchronized: true });
-  }
-
-  _makeSpecimen(rng) {
-    const hairs = [];
-    for (let index = 0; index < 38; index++) {
-      hairs.push({
-        angle: rng() * Math.PI * 2,
-        reach: 0.32 + rng() * 0.62,
-        length: 1.2 + rng() * 3.1,
-        opacity: 0.09 + rng() * 0.16
-      });
-    }
-    return {
-      warmth: 0.82 + rng() * 0.16,
-      hairs,
-      eyeTint: 0.2 + rng() * 0.12
-    };
-  }
-
-  _getLegLayout() {
-    // Body faces right in native canvas coordinates. All eight legs originate
-    // from the cephalothorax area, not the abdomen, for a natural silhouette.
-    return [
-      { side: -1, shoulder: { x: 15, y: -7 }, knee: { x: 31, y: -21 }, ankle: { x: 48, y: -25 }, foot: { x: 58, y: -30 }, phase: 0.00, stride: 8.2, lift: 4.4, width: 0.94 },
-      { side: -1, shoulder: { x: 9, y: -11 }, knee: { x: 10, y: -31 }, ankle: { x: -7, y: -39 }, foot: { x: -24, y: -42 }, phase: 0.50, stride: 8.7, lift: 4.9, width: 1.00 },
-      { side: -1, shoulder: { x: -5, y: -13 }, knee: { x: -25, y: -30 }, ankle: { x: -42, y: -37 }, foot: { x: -55, y: -40 }, phase: 0.08, stride: 7.7, lift: 4.2, width: 1.02 },
-      { side: -1, shoulder: { x: -17, y: -8 }, knee: { x: -37, y: -17 }, ankle: { x: -51, y: -25 }, foot: { x: -59, y: -31 }, phase: 0.58, stride: 6.9, lift: 3.8, width: 0.89 },
-      { side: 1, shoulder: { x: 15, y: 7 }, knee: { x: 31, y: 21 }, ankle: { x: 48, y: 25 }, foot: { x: 58, y: 30 }, phase: 0.50, stride: 8.2, lift: 4.4, width: 0.94 },
-      { side: 1, shoulder: { x: 9, y: 11 }, knee: { x: 10, y: 31 }, ankle: { x: -7, y: 39 }, foot: { x: -24, y: 42 }, phase: 0.00, stride: 8.7, lift: 4.9, width: 1.00 },
-      { side: 1, shoulder: { x: -5, y: 13 }, knee: { x: -25, y: 30 }, ankle: { x: -42, y: 37 }, foot: { x: -55, y: 40 }, phase: 0.58, stride: 7.7, lift: 4.2, width: 1.02 },
-      { side: 1, shoulder: { x: -17, y: 8 }, knee: { x: -37, y: 17 }, ankle: { x: -51, y: 25 }, foot: { x: -59, y: 31 }, phase: 0.08, stride: 6.9, lift: 3.8, width: 0.89 }
-    ];
-  }
-
-  _configureCycle(spider, startedAt, initial) {
-    if (!initial) spider.routeIndex += 1 + Math.floor(spider.routeRng() * 3);
-    spider.path = this._makePath(spider.routeIndex);
-    spider.pauseAt = 0.36 + spider.routeRng() * 0.31;
-    spider.pathLength = this._pathLength(spider.path);
-    spider.entryDuration = 0.7 + spider.routeRng() * 0.42;
-    // A spider travels at roughly 22–30 screen pixels per second. Earlier
-    // routes crossed a desktop viewport in five seconds, so no leg animation
-    // could plausibly keep up and the body looked like it was gliding.
-    const crawlSpeed = 22 + spider.routeRng() * 8;
-    spider.crawlInDuration = Math.max(7.5, spider.pathLength * spider.pauseAt / crawlSpeed);
-    spider.pauseDuration = 1.6 + spider.routeRng() * 2.7;
-    spider.crawlOutDuration = Math.max(6.5, spider.pathLength * (1 - spider.pauseAt) / crawlSpeed);
-    spider.exitDuration = 0.65 + spider.routeRng() * 0.38;
-    spider.restDuration = 0.5 + spider.routeRng() * 1.2;
-    spider.cycleDuration = spider.entryDuration + spider.crawlInDuration + spider.pauseDuration +
-      spider.crawlOutDuration + spider.exitDuration + spider.restDuration;
-    spider.cycleStartedAt = startedAt;
-  }
-
-  _makePath(index) {
-    const width = this.width;
-    const height = this.height;
-    // Routes intentionally begin/end at a wall boundary or corner. This keeps
-    // the spider visually connected to the edge silk instead of appearing as
-    // a random sticker placed over page text.
-    const paths = [
-      { start: { x: 0, y: 0 }, control: { x: width * 0.34, y: height * 0.08 }, end: { x: width, y: height * 0.27 } },
-      { start: { x: width, y: 0 }, control: { x: width * 0.63, y: height * 0.13 }, end: { x: 0, y: height * 0.31 } },
-      { start: { x: 0, y: height }, control: { x: width * 0.16, y: height * 0.69 }, end: { x: width * 0.24, y: 0 } },
-      { start: { x: width, y: height }, control: { x: width * 0.86, y: height * 0.64 }, end: { x: width * 0.77, y: 0 } },
-      { start: { x: 0, y: height * 0.64 }, control: { x: width * 0.41, y: height * 0.71 }, end: { x: width, y: height * 0.77 } },
-      { start: { x: width, y: height * 0.47 }, control: { x: width * 0.79, y: height * 0.72 }, end: { x: width * 0.67, y: height } },
-      { start: { x: 0, y: height * 0.25 }, control: { x: width * 0.21, y: height * 0.52 }, end: { x: width * 0.34, y: height } },
-      { start: { x: width * 0.45, y: 0 }, control: { x: width * 0.57, y: height * 0.48 }, end: { x: width * 0.79, y: height } }
-    ];
-    const path = paths[index % paths.length];
-    return { start: { ...path.start }, control: { ...path.control }, end: { ...path.end } };
-  }
-
-  _cycleState(spider, currentTime) {
-    while (currentTime - spider.cycleStartedAt >= spider.cycleDuration * 1000) {
-      this._configureCycle(spider, spider.cycleStartedAt + spider.cycleDuration * 1000, false);
-    }
-
-    const elapsed = Math.max(0, currentTime - spider.cycleStartedAt) / 1000;
-    let cursor = spider.entryDuration;
-    if (elapsed < cursor) {
-      const amount = this._easeOutCubic(elapsed / spider.entryDuration);
-      return { visible: true, progress: 0.004, opacity: amount * 0.94, scale: 0.9 + amount * 0.1, walking: false };
-    }
-
-    cursor += spider.crawlInDuration;
-    if (elapsed < cursor) {
-      const phase = (elapsed - cursor + spider.crawlInDuration) / spider.crawlInDuration;
-      const amount = this._easeInOutCubic(phase);
-      return {
-        visible: true,
-        progress: amount * spider.pauseAt,
-        opacity: 0.96,
-        scale: 1,
-        walking: true,
-        travelFraction: spider.pauseAt,
-        travelDuration: spider.crawlInDuration,
-        gaitFactor: Math.max(0.28, this._easeInOutCubicVelocity(phase) / 3)
-      };
-    }
-
-    cursor += spider.pauseDuration;
-    if (elapsed < cursor) {
-      // No whole-element sinusoidal "idle" movement: only forelegs twitch.
-      return { visible: true, progress: spider.pauseAt, opacity: 0.96, scale: 1, walking: false };
-    }
-
-    cursor += spider.crawlOutDuration;
-    if (elapsed < cursor) {
-      const phase = (elapsed - cursor + spider.crawlOutDuration) / spider.crawlOutDuration;
-      const amount = this._easeInOutCubic(phase);
-      return {
-        visible: true,
-        progress: spider.pauseAt + (1 - spider.pauseAt) * amount,
-        opacity: 0.96,
-        scale: 1,
-        walking: true,
-        travelFraction: 1 - spider.pauseAt,
-        travelDuration: spider.crawlOutDuration,
-        gaitFactor: Math.max(0.28, this._easeInOutCubicVelocity(phase) / 3)
-      };
-    }
-
-    cursor += spider.exitDuration;
-    if (elapsed < cursor) {
-      const amount = (elapsed - cursor + spider.exitDuration) / spider.exitDuration;
-      return { visible: true, progress: 0.997, opacity: (1 - this._easeInCubic(amount)) * 0.96, scale: 1 - amount * 0.11, walking: false };
-    }
-
-    return { visible: false, progress: 1, opacity: 0, scale: 1, walking: false };
-  }
-
-  _easeOutCubic(value) {
-    return 1 - Math.pow(1 - this._clamp(value, 0, 1), 3);
-  }
-
-  _easeInCubic(value) {
-    const clamped = this._clamp(value, 0, 1);
-    return clamped * clamped * clamped;
-  }
-
-  _easeInOutCubic(value) {
-    const clamped = this._clamp(value, 0, 1);
-    return clamped < 0.5 ? 4 * clamped * clamped * clamped : 1 - Math.pow(-2 * clamped + 2, 3) / 2;
-  }
-
-  _easeInOutCubicVelocity(value) {
-    const clamped = this._clamp(value, 0, 1);
-    return clamped < 0.5
-      ? 12 * clamped * clamped
-      : 3 * Math.pow(-2 * clamped + 2, 2);
-  }
-
-  _pointAt(path, t) {
-    const inverse = 1 - t;
-    return {
-      x: inverse * inverse * path.start.x + 2 * inverse * t * path.control.x + t * t * path.end.x,
-      y: inverse * inverse * path.start.y + 2 * inverse * t * path.control.y + t * t * path.end.y
-    };
-  }
-
-  _tangentAt(path, t) {
-    return {
-      x: 2 * (1 - t) * (path.control.x - path.start.x) + 2 * t * (path.end.x - path.control.x),
-      y: 2 * (1 - t) * (path.control.y - path.start.y) + 2 * t * (path.end.y - path.control.y)
-    };
-  }
-
-  _pathLength(path) {
-    let total = 0;
-    let previous = this._pointAt(path, 0);
-    // A small deterministic sample is plenty for cadence, and avoids storing
-    // a DOM path simply to calculate its length.
-    for (let index = 1; index <= 18; index++) {
-      const point = this._pointAt(path, index / 18);
-      total += Math.hypot(point.x - previous.x, point.y - previous.y);
-      previous = point;
-    }
-    return total;
-  }
-
-  _getCadence(spider, state) {
-    if (!state.walking) return 0.38;
-    const travelSpeed = (spider.pathLength || this._pathLength(spider.path)) *
-      (state.travelFraction || 0) / Math.max(0.1, state.travelDuration || 1);
-    const scaleStride = Math.max(14, spider.size * 0.14);
-    return this._clamp(
-      (travelSpeed / scaleStride) * (state.gaitFactor || 1),
-      0.42,
-      2.55
-    );
-  }
-
-  _legPose(spider, leg, currentTime, walking, cadence) {
-    const seconds = currentTime / 1000;
-    const cycleClock = walking ? spider.gaitTime : seconds * cadence;
-    const cycle = this._fract(cycleClock + leg.phase + spider.legOffset / (Math.PI * 2));
-    let footOffset = 0;
-    let lift = 0;
-
-    if (walking) {
-      // Stance: the foot moves front-to-back relative to the body (planted
-      // against the screen). Swing: it lifts inward, returns forward, lands.
-      if (cycle < 0.62) {
-        footOffset = leg.stride * (0.5 - cycle / 0.62);
-      } else {
-        const swing = (cycle - 0.62) / 0.38;
-        footOffset = leg.stride * (-0.5 + swing);
-        lift = Math.sin(Math.PI * swing) * leg.lift;
-      }
-    } else {
-      const leading = leg.shoulder.x > 0;
-      const twitch = Math.sin(seconds * (leading ? 1.55 : 0.72) + leg.phase * 4 + spider.legOffset);
-      footOffset = leading ? twitch * 0.72 : twitch * 0.16;
-      lift = leading ? Math.max(0, twitch) * 0.82 : 0;
-    }
-
-    const flex = lift * 0.28;
-    return {
-      shoulder: { ...leg.shoulder },
-      knee: { x: leg.knee.x + footOffset * 0.17, y: leg.knee.y - leg.side * flex * 0.26 },
-      ankle: { x: leg.ankle.x + footOffset * 0.48, y: leg.ankle.y - leg.side * flex * 0.52 },
-      foot: { x: leg.foot.x + footOffset, y: leg.foot.y - leg.side * lift }
-    };
-  }
-
-  _traceLeg(ctx, pose) {
-    ctx.beginPath();
-    ctx.moveTo(pose.shoulder.x, pose.shoulder.y);
-    ctx.quadraticCurveTo(this._lerp(pose.shoulder.x, pose.knee.x, 0.56), this._lerp(pose.shoulder.y, pose.knee.y, 0.56), pose.knee.x, pose.knee.y);
-    ctx.quadraticCurveTo(this._lerp(pose.knee.x, pose.ankle.x, 0.52), this._lerp(pose.knee.y, pose.ankle.y, 0.52), pose.ankle.x, pose.ankle.y);
-    ctx.quadraticCurveTo(this._lerp(pose.ankle.x, pose.foot.x, 0.55), this._lerp(pose.ankle.y, pose.foot.y, 0.55), pose.foot.x, pose.foot.y);
-  }
-
-  _drawLeg(ctx, pose, leg, specimen) {
-    ctx.save();
-    ctx.translate(1.25, 1.85);
-    this._traceLeg(ctx, pose);
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.58)';
-    ctx.lineWidth = 5.3 * leg.width;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-    ctx.restore();
-
-    const gradient = ctx.createLinearGradient(pose.shoulder.x, pose.shoulder.y, pose.foot.x, pose.foot.y);
-    gradient.addColorStop(0, 'rgba(104, 76, 53, 0.98)');
-    gradient.addColorStop(0.24, 'rgba(50, 35, 24, 0.98)');
-    gradient.addColorStop(0.72, 'rgba(19, 14, 11, 0.99)');
-    gradient.addColorStop(1, 'rgba(5, 4, 3, 0.98)');
-    this._traceLeg(ctx, pose);
-    ctx.strokeStyle = gradient;
-    ctx.lineWidth = 3.35 * leg.width;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-
-    this._traceLeg(ctx, pose);
-    ctx.strokeStyle = 'rgba(218, 192, 152, ' + (0.105 * specimen.warmth).toFixed(3) + ')';
-    ctx.lineWidth = 0.64 * leg.width;
-    ctx.stroke();
-
-    [pose.knee, pose.ankle].forEach((joint, jointIndex) => {
-      ctx.beginPath();
-      ctx.arc(joint.x, joint.y, jointIndex ? 1.68 : 2.04, 0, Math.PI * 2);
-      ctx.fillStyle = jointIndex ? '#1b120d' : '#25180f';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(207, 170, 124, 0.14)';
-      ctx.lineWidth = 0.42;
-      ctx.stroke();
-    });
-
-    [0.28, 0.63].forEach((amount, bristleIndex) => {
-      const from = bristleIndex === 0 ? pose.shoulder : pose.knee;
-      const to = bristleIndex === 0 ? pose.knee : pose.ankle;
-      const x = this._lerp(from.x, to.x, amount);
-      const y = this._lerp(from.y, to.y, amount);
-      const dx = to.x - from.x;
-      const dy = to.y - from.y;
-      const length = Math.hypot(dx, dy) || 1;
-      const nx = -dy / length * leg.side;
-      const ny = dx / length * leg.side;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + nx * (2.5 + bristleIndex), y + ny * (2.5 + bristleIndex));
-      ctx.strokeStyle = 'rgba(188, 151, 108, 0.16)';
-      ctx.lineWidth = 0.48;
-      ctx.stroke();
-    });
-  }
-
-  _drawGroundShadow(ctx) {
-    ctx.save();
-    ctx.translate(-1.4, 7.2);
-    ctx.scale(1, 0.35);
-    ctx.beginPath();
-    ctx.ellipse(-4, 0, 39, 17, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-    ctx.shadowBlur = 7;
-    ctx.fill();
-    ctx.restore();
-  }
-
-  _drawBody(ctx, spider, currentTime, walking, cadence) {
-    const specimen = spider.specimen;
-    const seconds = currentTime / 1000;
-    const breath = Math.sin(seconds * 2.1 + spider.legOffset) * (walking ? 0.25 : 0.48);
-    ctx.save();
-    ctx.translate(0, breath);
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
-    ctx.shadowBlur = 4.1;
-    ctx.shadowOffsetX = 1.2;
-    ctx.shadowOffsetY = 2.2;
-
-    const abdomen = ctx.createRadialGradient(-21, -8, 2, -12, 0, 29);
-    abdomen.addColorStop(0, 'rgba(139, 103, 69, ' + (0.86 * specimen.warmth).toFixed(3) + ')');
-    abdomen.addColorStop(0.18, 'rgba(82, 56, 37, 0.98)');
-    abdomen.addColorStop(0.56, 'rgba(36, 24, 16, 0.99)');
-    abdomen.addColorStop(1, 'rgba(8, 6, 5, 1)');
-    ctx.beginPath();
-    ctx.ellipse(-13, 0, 26, 17.1, -0.045, 0, Math.PI * 2);
-    ctx.fillStyle = abdomen;
-    ctx.fill();
-    ctx.lineWidth = 0.8;
-    ctx.strokeStyle = 'rgba(201, 163, 118, 0.18)';
-    ctx.stroke();
-
-    const thorax = ctx.createRadialGradient(13, -7, 1, 18, 0, 18);
-    thorax.addColorStop(0, 'rgba(112, 80, 52, 0.9)');
-    thorax.addColorStop(0.31, 'rgba(59, 39, 25, 0.99)');
-    thorax.addColorStop(0.78, 'rgba(18, 12, 9, 1)');
-    thorax.addColorStop(1, 'rgba(4, 3, 2, 1)');
-    ctx.beginPath();
-    ctx.ellipse(17, 0, 15.2, 12.7, 0.04, 0, Math.PI * 2);
-    ctx.fillStyle = thorax;
-    ctx.fill();
-    ctx.lineWidth = 0.7;
-    ctx.strokeStyle = 'rgba(193, 151, 109, 0.15)';
-    ctx.stroke();
-    ctx.restore();
-
-    // Natural low-key markings and hair, not bright widow-style graphics.
-    ctx.save();
-    ctx.strokeStyle = 'rgba(12, 8, 6, 0.58)';
-    ctx.lineWidth = 1.35;
-    ctx.lineCap = 'round';
-    [-17, -9, -1].forEach((x, index) => {
-      ctx.beginPath();
-      ctx.moveTo(x - 4, -6 + index * 0.15);
-      ctx.quadraticCurveTo(x, 0, x - 4, 6 - index * 0.15);
-      ctx.stroke();
-    });
-    specimen.hairs.forEach(hair => {
-      const rx = Math.cos(hair.angle) * 23 * hair.reach;
-      const ry = Math.sin(hair.angle) * 14 * hair.reach;
-      const nx = Math.cos(hair.angle);
-      const ny = Math.sin(hair.angle);
-      ctx.beginPath();
-      ctx.moveTo(-13 + rx, ry);
-      ctx.lineTo(-13 + rx + nx * hair.length, ry + ny * hair.length);
-      ctx.strokeStyle = 'rgba(226, 197, 151, ' + hair.opacity.toFixed(3) + ')';
-      ctx.lineWidth = 0.34;
-      ctx.stroke();
-    });
-    ctx.restore();
-
-    [-3.3, 3.3].forEach((y, index) => {
-      ctx.beginPath();
-      ctx.ellipse(28.2, y, 1.55 - index * 0.08, 1.2, 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#090605';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(28.55, y - 0.22, 0.34, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(193, 161, 104, ' + specimen.eyeTint.toFixed(3) + ')';
-      ctx.fill();
-    });
-
-    const probe = walking ? Math.sin(spider.gaitTime * Math.PI * 2) * 1.2 : Math.sin(seconds * 1.6) * 0.45;
-    [-1, 1].forEach(side => {
-      ctx.beginPath();
-      ctx.moveTo(27.5, side * 4.7);
-      ctx.quadraticCurveTo(33.2, side * (8 + probe * 0.22), 38.3, side * (9.2 + probe * 0.48));
-      ctx.strokeStyle = 'rgba(22, 14, 10, 0.96)';
-      ctx.lineWidth = 2.35;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(35.6, side * 8.4);
-      ctx.lineTo(39.6, side * (11 + probe * 0.48));
-      ctx.strokeStyle = 'rgba(164, 126, 84, 0.18)';
-      ctx.lineWidth = 0.5;
-      ctx.stroke();
-    });
-  }
-
-  _drawSpider(spider, currentTime, state) {
-    const ctx = spider.ctx;
-    if (!ctx) return;
-    ctx.setTransform(spider.pixelRatio, 0, 0, spider.pixelRatio, 0, 0);
-    ctx.clearRect(0, 0, spider.size, spider.height);
-    ctx.save();
-    ctx.translate(spider.size / 2, spider.height / 2);
-    // Keep a little transparent breathing room around the longest feet and
-    // their shadow, so rotations never clip a leg at the canvas edge.
-    ctx.scale(spider.size / 140, spider.size / 140);
-    this._drawGroundShadow(ctx);
-    const cadence = Number.isFinite(spider.cadence)
-      ? spider.cadence
-      : this._getCadence(spider, state);
-    const poses = spider.legs.map(leg => this._legPose(spider, leg, currentTime, Boolean(state.walking), cadence));
-    poses.forEach((pose, index) => this._drawLeg(ctx, pose, spider.legs[index], spider.specimen));
-    this._drawBody(ctx, spider, currentTime, Boolean(state.walking), cadence);
-    ctx.restore();
-  }
-
-  update(delta, currentTime) {
-    // OverlayCanvas already applies the user's animation-speed preference to
-    // delta. A scene-local clock means spider cycles and gait honor it too.
-    const elapsed = this._clamp(Number(delta) || 0, 0, 0.1);
-    this.sceneTime += elapsed * 1000;
-    const now = this.sceneTime;
+    // Keep the current pass and the cleaned set across viewport changes.
     for (const spider of this.spiders) {
-      if (spider.fleeing || !spider.element) continue;
-      const state = this._cycleState(spider, now);
-      if (!state.visible) {
-        spider.element.style.setProperty('opacity', '0', 'important');
-        continue;
-      }
+      const fraction = spider.distance / spider.path.length;
+      this._layout(spider);
+      spider.distance = fraction * spider.path.length;
+      spider.nextRest = this._nextRest(spider);
+    }
+  }
 
-      const point = this._pointAt(spider.path, state.progress);
-      const tangent = this._tangentAt(spider.path, state.progress);
-      const angle = Math.atan2(tangent.y, tangent.x) * 180 / Math.PI;
-      const scale = state.scale;
-      spider.cadence = this._getCadence(spider, state);
-      if (state.walking) spider.gaitTime += elapsed * spider.cadence;
-      spider.element.style.setProperty('opacity', this._clamp(state.opacity, 0, 0.98).toFixed(3), 'important');
-      // Explicit true-centre pivot fixes the prior size*.545 alignment bug.
-      spider.element.style.setProperty('transform', 'translate3d(' +
-        (point.x - spider.size * 0.5).toFixed(2) + 'px,' +
-        (point.y - spider.height * 0.5).toFixed(2) + 'px,0) rotate(' +
-        angle.toFixed(2) + 'deg) scale(' + scale.toFixed(3) + ')', 'important');
+  _startCrawlers() {
+    this.introTime = SpiderRenderer.INTRO_DURATION;
+    for (let i = 0; i < this.getDensityConfig(); i++) this._spawn(i);
+  }
 
-      // Six small canvases at 40fps are cheap, and the visibly continuous
-      // gait is worth more than the SVG attribute churn it replaces.
-      if (now - spider.lastDrawFrame >= 25) {
-        spider.lastDrawFrame = now;
-        this._drawSpider(spider, now, state);
+  _spawn(index) {
+    const element = document.createElement('div');
+    element.className = 'spw-spider';
+    element.dataset.spwSpider = 'true';
+    element.setAttribute('aria-hidden', 'true');
+    element.style.cssText = [
+      'all:initial', 'position:fixed', 'top:0', 'left:0', 'display:block',
+      'pointer-events:none', 'z-index:2147483647', 'contain:strict',
+      'will-change:transform', 'transform-origin:center', 'visibility:hidden'
+    ].map(rule => rule + ' !important').join(';');
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none';
+    element.attachShadow({ mode: 'closed' }).append(canvas);
+    const spider = {
+      index, giant: index === -1, route: [0, 3, 2, 1, 4, 5][index],
+      element, canvas, ctx: canvas.getContext('2d'),
+      distance: 0, speed: 0, pause: 0, delay: this.time + Math.max(0, index) * 0.22,
+      lastDraw: -Infinity, position: null
+    };
+    this._layout(spider);
+    spider.nextRest = this._nextRest(spider);
+    this.spiders.push(spider);
+    document.documentElement.append(element);
+  }
+
+  _layout(spider) {
+    const short = Math.min(this.width, this.height);
+    const base = Math.max(64, Math.min(short * 0.126, 124));
+    const size = Math.round(spider.giant ? Math.min(580, short * 0.64)
+      : base * [1.12, 0.79, 0.97, 1.03, 0.65, 0.88][spider.index]);
+    spider.size = size;
+    spider.unit = size / 200;
+    spider.stride = 42 * spider.unit;
+    const pixels = Math.ceil(size * Math.min(2, Math.max(1.25, window.devicePixelRatio || 1)));
+    spider.canvas.width = spider.canvas.height = pixels;
+    spider.element.style.setProperty('width', size + 'px', 'important');
+    spider.element.style.setProperty('height', size + 'px', 'important');
+    const w = this.width, h = this.height;
+    let path;
+    if (spider.giant) {
+      // Cross the shorter dimension with a curved approach and a faster exit.
+      const portrait = h > w;
+      const point = (across, along) => portrait
+        ? { x: along * w, y: across * h } : { x: across * w, y: along * h };
+      const sweep = Math.min(w, h) / Math.max(w, h);
+      path = { start: point(0.5 - 0.34 * sweep, 0), control: point(0.5 + 0.33 * sweep, 0.38),
+        end: point(0.5 + 0.14 * sweep, 1) };
+    } else {
+      const routes = this.webRenderer.getStrandBlueprints();
+      const occupied = new Set(this.spiders.filter(s => s !== spider).map(s => s.route));
+      spider.route %= routes.length;
+      while (occupied.has(spider.route)) spider.route = (spider.route + 1) % routes.length;
+      path = routes[spider.route];
+    }
+    spider.path = this._samplePath(path, size * (spider.giant ? 0.46 : 0.42));
+  }
+
+  // Measure the curved route in pixels. Extend both tangents past the edges so
+  // legs enter and leave naturally, including on narrow viewports.
+  _samplePath({ start, control, end }, margin) {
+    const points = [];
+    let length = margin;
+    for (let i = 0; i <= 48; i++) {
+      const t = i / 48, s = 1 - t;
+      const x = s*s*start.x + 2*s*t*control.x + t*t*end.x;
+      const y = s*s*start.y + 2*s*t*control.y + t*t*end.y;
+      const dx = s*(control.x - start.x) + t*(end.x - control.x);
+      const dy = s*(control.y - start.y) + t*(end.y - control.y);
+      const mag = Math.hypot(dx, dy) || 1;
+      if (i) length += Math.hypot(x - points[i-1].x, y - points[i-1].y);
+      points.push({ x, y, cos: dx / mag, sin: dy / mag, distance: length });
+    }
+    return { points, length: length + margin };
+  }
+
+  _at({ points }, distance) {
+    let lo = 0, hi = points.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (points[mid].distance < distance) lo = mid;
+      else hi = mid;
+    }
+    const a = points[lo], b = points[hi];
+    const t = Math.max(0, Math.min(1, (distance - a.distance) / (b.distance - a.distance)));
+    const extra = distance - (a.distance + t * (b.distance - a.distance));
+    const cos = a.cos + t * (b.cos - a.cos), sin = a.sin + t * (b.sin - a.sin);
+    return { x: a.x + t * (b.x - a.x) + extra * cos, y: a.y + t * (b.y - a.y) + extra * sin,
+      cos, sin };
+  }
+
+  _nextRest(spider) {
+    const strides = Math.floor(spider.distance / spider.stride) + 6 + Math.floor(Math.random() * 8);
+    return strides * spider.stride;
+  }
+
+  _advance(spider, dt) {
+    if (spider.giant) {
+      this.introTime += dt;
+      const t = this.introTime, length = spider.path.length;
+      const rest = Math.round(length * 0.49 / spider.stride) * spider.stride;
+      if (t < 2.12) {
+        const p = t / 2.12;
+        spider.distance = rest * (p + p*p - p*p*p);
+      } else if (t < 2.72) {
+        spider.distance = rest;
+      } else {
+        const p = Math.min(1, (t - 2.72) / (SpiderRenderer.INTRO_DURATION - 2.72));
+        spider.distance = rest + (length - rest) * p*p * (2 - p);
       }
+      return;
+    }
+
+    if (spider.pause > 0) {
+      spider.pause -= dt;
+      return;
+    }
+    const target = spider.stride * (4.3 + 1.1 * Math.sin(this.time * 3 + spider.index));
+    spider.speed += (target - spider.speed) * (1 - Math.exp(-dt * 13));
+    spider.distance += spider.speed * dt;
+    if (spider.distance >= spider.path.length) {
+      spider.route += 1 + Math.floor(Math.random() * 4);
+      spider.distance = 0;
+      this._layout(spider);
+      spider.nextRest = this._nextRest(spider);
+    } else if (spider.distance >= spider.nextRest) {
+      spider.distance = spider.nextRest;
+      spider.speed = 0;
+      spider.pause = 0.28 + Math.random() ** 2 * 1.35;
+      spider.nextRest = this._nextRest(spider);
+    }
+  }
+
+  // Two sets of four feet alternate. For the first 59% of a stride the toe
+  // stays at one world-space contact, even when the body turns or accelerates.
+  _leg(spider, position, leg, side, cycle) {
+    const [hipX, hipY, kneeX, kneeY, toeX, toeY, offset] = leg;
+    const phase = offset + (side > 0 ? 0.5 : 0);
+    const step = Math.floor(cycle + phase);
+    const progress = cycle + phase - step;
+    const swing = Math.max(0, (progress - 0.59) / 0.41);
+    const lift = Math.sin(Math.PI * swing);
+    const plant = n => {
+      const p = this._at(spider.path, (n - phase + 0.295) * spider.stride);
+      return {
+        x: p.x + (p.cos * toeX - p.sin * side * toeY) * spider.unit,
+        y: p.y + (p.sin * toeX + p.cos * side * toeY) * spider.unit
+      };
+    };
+    const foot = plant(step);
+    if (swing > 0) {
+      const next = plant(step + 1);
+      const ease = swing * swing * (3 - 2 * swing);
+      foot.x += (next.x - foot.x) * ease;
+      foot.y += (next.y - foot.y) * ease;
+    }
+    const dx = (foot.x - position.x) / spider.unit;
+    const dy = (foot.y - position.y) / spider.unit;
+    const tip = {
+      x: position.cos * dx + position.sin * dy - Math.sign(toeX) * lift * 3,
+      y: position.cos * dy - position.sin * dx - side * lift * 6
+    };
+    const reach = tip.x - toeX;
+    const hip = { x: hipX, y: side * hipY };
+    const knee = {
+      x: kneeX + 0.38 * reach - Math.sign(toeX) * lift * 2,
+      y: side * (kneeY - 0.19 * reach * Math.sign(toeX) - 3 * lift)
+    };
+    const joint = (t, bow) => ({
+      x: knee.x + (tip.x - knee.x) * t,
+      y: knee.y + (tip.y - knee.y) * t + side * bow
+    });
+    const bend = 1 + 0.08 * lift - Math.sign(toeX) * reach * 0.025;
+    return { joints: [hip, knee, joint(0.16, 1.9 * bend), joint(0.57, 2.7 * bend),
+      joint(0.87, -0.55), tip], lift };
+  }
+
+  _shadow(ctx, legs, position) {
+    // Offset remains down-screen as the spider changes heading. The higher
+    // knees cast a softer, more distant shadow than the tips of the feet.
+    const dx = 2 * position.cos + 4 * position.sin;
+    const dy = 4 * position.cos - 2 * position.sin;
+    ctx.save();
+    ctx.translate(dx, dy);
+    ctx.scale(1.55, 1);
+    const shadow = ctx.createRadialGradient(-4, 0, 2, -4, 0, 23);
+    shadow.addColorStop(0, '#070402bb');
+    shadow.addColorStop(0.55, '#140a0670');
+    shadow.addColorStop(1, '#10080000');
+    ctx.fillStyle = shadow;
+    ctx.fillRect(-27, -23, 46, 46);
+    ctx.restore();
+
+    // A shared low-resolution mask softens the penumbra when magnified.
+    const mask = this.shadow;
+    mask.clearRect(0, 0, 100, 100);
+    mask.save();
+    mask.translate(50, 50);
+    mask.scale(0.5, 0.5);
+    mask.lineCap = mask.lineJoin = 'round';
+    mask.strokeStyle = '#100700';
+    for (const { joints, lift } of legs) {
+      const heights = [0.5, 1.4, 1.3, 0.64, 0.18, 0.03];
+      let prev = joints[0];
+      for (let i = 1; i < joints.length; i++) {
+        const height = heights[i] + lift * i / 7;
+        const x = joints[i].x + dx * height, y = joints[i].y + dy * height;
+        mask.beginPath();
+        mask.moveTo(prev.x, prev.y);
+        mask.lineTo(x, y);
+        mask.lineWidth = 6.8 - i;
+        mask.stroke();
+        prev = { x, y };
+      }
+    }
+    mask.restore();
+    ctx.globalAlpha = 0.24;
+    ctx.drawImage(mask.canvas, -100, -100, 200, 200);
+    ctx.globalAlpha = 1;
+  }
+
+  _draw(spider) {
+    const cycle = spider.distance / spider.stride;
+    const phase = cycle * Math.PI * 2;
+    const p = this._at(spider.path, spider.distance);
+    const sway = Math.sin(phase) * spider.unit * 0.94;
+    p.x -= p.sin * sway;
+    p.y += p.cos * sway;
+    spider.position = p;
+    const angle = Math.atan2(p.sin, p.cos) + 0.018 * Math.sin(phase);
+    p.sin = Math.sin(angle);
+    p.cos = Math.cos(angle);
+    const ctx = spider.ctx;
+    const scale = spider.canvas.width / 200;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, 200, 200);
+    ctx.translate(100, 100);
+    // Hip, elevated knee, resting toe, and phase per pair, facing right.
+    const layout = [
+      [15, 5, 31, 34, 66, 26, 0.01],
+      [11, 8, 12, 40, 36, 58, 0.54],
+      [5, 8, -7, 37, -28, 53, 0.065],
+      [1, 6, -26, 30, -62, 27, 0.525]
+    ];
+    const legs = [];
+    for (const leg of layout) {
+      for (const side of [-1, 1]) legs.push(this._leg(spider, p, leg, side, cycle));
+    }
+    this._shadow(ctx, legs, p);
+    for (const { joints } of legs) {
+      for (let i = 4; i >= 0; i--) {
+        this.coat.drawSegment(ctx, i, joints[i], joints[i+1], 1);
+      }
+    }
+    this.coat.drawBody(ctx, phase, this.time);
+    const style = spider.element.style;
+    style.setProperty('transform', 'translate3d(' + (p.x - spider.size / 2) + 'px,' +
+      (p.y - spider.size / 2) + 'px,0) rotate(' + angle + 'rad)', 'important');
+    style.setProperty('visibility', 'visible', 'important');
+  }
+
+  update(delta, now) {
+    this.time += delta;
+    for (const spider of this.spiders) {
+      if (this.time < spider.delay) continue;
+      this._advance(spider, delta);
+      if (spider.giant && this.introTime >= SpiderRenderer.INTRO_DURATION) {
+        spider.element.remove();
+        this.spiders = [];
+        this._startCrawlers();
+        return;
+      }
+      const interval = spider.pause > 0 ? 80 : 15;
+      if (now - spider.lastDraw < interval) continue;
+      spider.lastDraw = now;
+      this._draw(spider);
     }
   }
 
   cleanArea(x, y, radius) {
-    for (let index = this.spiders.length - 1; index >= 0; index--) {
-      const spider = this.spiders[index];
-      const rect = spider.element.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      const dx = x - cx;
-      const dy = y - cy;
-      if (dx * dx + dy * dy <= (radius + rect.width * 0.34) ** 2) {
-        spider.fleeing = true;
-        spider.element.classList.add('spw-spider-flee');
-        // Keep the flee motion local to the isolated canvas. Web Animations
-        // does not depend on page stylesheets or a site's CSP accepting an
-        // injected <style> tag.
-        if (typeof spider.canvas?.animate === 'function') {
-          spider.canvas.animate([
-            { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-            { opacity: 0.88, transform: 'translate3d(16px, -10px, 0) scale(0.93)', offset: 0.58 },
-            { opacity: 0, transform: 'translate3d(42px, -30px, 0) scale(0.66)' }
-          ], {
-            duration: 620,
-            easing: 'cubic-bezier(.22,.78,.3,1)',
-            fill: 'forwards'
-          });
-        }
-        const element = spider.element;
-        this.spiders.splice(index, 1);
-        setTimeout(() => element.remove(), 650);
-      }
+    for (let i = this.spiders.length - 1; i >= 0; i--) {
+      const spider = this.spiders[i];
+      const p = spider.position;
+      if (!p || Math.hypot(p.x - x, p.y - y) > radius + spider.size * 0.29) continue;
+      if (spider.giant) this.introTime = SpiderRenderer.INTRO_DURATION;
+      this.spiders.splice(i, 1);
+      const fade = spider.canvas.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 180, fill: 'forwards'
+      });
+      this.fading.add(spider.element);
+      fade.onfinish = () => {
+        this.fading.delete(spider.element);
+        spider.element.remove();
+      };
     }
   }
 
   cleanAll() {
-    for (const spider of this.spiders) {
-      if (spider.element) spider.element.remove();
-    }
+    for (const spider of this.spiders) spider.element.remove();
+    for (const element of this.fading) element.remove();
+    this.fading.clear();
     this.spiders = [];
+    this.introTime = SpiderRenderer.INTRO_DURATION;
   }
 
   isAllCleaned() {
-    return this.spiders.length === 0;
+    return !this.spiders.length;
   }
 
   destroy() {
+    this.motion.removeEventListener('change', this.onMotionChange);
     this.cleanAll();
   }
 }

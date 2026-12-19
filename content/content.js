@@ -24,6 +24,7 @@
   let spiderRenderer = null;
   let soundManager = null;
   let dusterEngine = null;
+  let introTime = 0;
   let lastDaysSinceVisit = 0;
   let isInitializing = false;
 
@@ -81,7 +82,10 @@
 
   function destroyEffects() {
     if (dusterEngine && dusterEngine.destroy) dusterEngine.destroy();
-    if (spiderRenderer && spiderRenderer.destroy) spiderRenderer.destroy();
+    if (spiderRenderer) {
+      introTime = spiderRenderer.introTime;
+      spiderRenderer.destroy();
+    }
     if (webRenderer && webRenderer.destroy) webRenderer.destroy();
     if (overlay && overlay.destroy) overlay.destroy();
 
@@ -128,7 +132,7 @@
 
       webRenderer = new WebRenderer(settings);
       dustSystem = new DustSystem(settings);
-      spiderRenderer = new SpiderRenderer(settings);
+      spiderRenderer = new SpiderRenderer(settings, webRenderer, introTime);
       soundManager = new SoundManagerClass(settings);
       dusterEngine = new DusterEngineClass(
         settings,
